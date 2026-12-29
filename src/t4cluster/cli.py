@@ -30,7 +30,8 @@ def cmd_status(config: ClusterConfig, args: argparse.Namespace) -> int:
         print(f"worker {h.worker.name:<8} {h.worker.endpoint:<22} {detail}")
         healthy &= h.reachable
     for gpu in local_gpus():
-        print(f"local GPU {gpu.name}: {gpu.used_mib}/{gpu.total_mib} MiB, {gpu.utilization_pct}% busy")
+        util = f"{gpu.utilization_pct}% busy" if gpu.utilization_pct is not None else "utilization N/A"
+        print(f"local GPU {gpu.name}: {gpu.used_mib}/{gpu.total_mib} MiB, {util}")
     state = server_state(config.base_url)
     managed = "started by t4cluster" if server_running(config) else "not started by t4cluster"
     print(f"server {config.base_url}: {state} ({managed})")

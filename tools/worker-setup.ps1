@@ -10,7 +10,7 @@ Usage:
 param(
     [Parameter(Mandatory = $true)][string]$Name,
     [string[]]$ModelUrls = @(),
-    [long[]]$ModelSizes = @(),
+    [string[]]$ModelSizes = @(),
     [switch]$KeepGguf,
     [string[]]$SeedUrls = @(),
     [int]$BlockFrom = -1,
@@ -18,15 +18,16 @@ param(
     [string]$Root,
     [string]$Build = 'b13368'
 )
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') { throw "invalid worker name: $Name" }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 # `powershell -File` passes "a,b,c" as one string instead of an array, so split entries on commas.
 $ModelUrls = @($ModelUrls | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $SeedUrls = @($SeedUrls | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$ModelSizes = @($ModelSizes)
+$ModelSizesLong = @($ModelSizes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [long]$_ })
 if ($SeedUrls.Count -gt 0 -and ($BlockFrom -lt 0 -or $BlockTo -lt $BlockFrom)) { throw '-SeedUrls needs -BlockFrom and -BlockTo (0 <= BlockFrom <= BlockTo)' }
 if (-not $Root) { $Root = Split-Path -Parent $here }
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
 function Step($m) { "[{0}] {1}" -f (Get-Date).ToUniversalTime().ToString('HH:mm:ss'), $m }
 function Fetch($url, $out) {
     curl.exe -sSL --fail --retry 5 --retry-delay 5 -C - -o $out $url
@@ -88,7 +89,7 @@ if ($ip -notmatch '^100\.') {
 Step "Tailscale IP: $ip"
 
 if ($ModelUrls.Count -gt 0) {
-    if ($ModelSizes.Count -ne $ModelUrls.Count) { throw 'ModelSizes must have one entry per ModelUrls entry' }
+    if ($ModelSizesLong.Count -ne $ModelUrls.Count) { throw 'ModelSizes must have one entry per ModelUrls entry' }
     Step "Downloading $($ModelUrls.Count) model file(s)"
     $files = @(); $procs = @()
     for ($i = 0; $i -lt $ModelUrls.Count; $i++) {
@@ -98,13 +99,14 @@ if ($ModelUrls.Count -gt 0) {
     }
     $procs | Wait-Process
     for ($i = 0; $i -lt $files.Count; $i++) {
+        if ($procs[$i].ExitCode -ne 0) { throw "download failed (exit $($procs[$i].ExitCode)): $($ModelUrls[$i])" }
         $len = (Get-Item $files[$i]).Length
-        if ($len -ne $ModelSizes[$i]) { throw "size mismatch for $($files[$i]): got $len, want $($ModelSizes[$i])" }
+        if ($len -ne $ModelSizesLong[$i]) { throw "size mismatch for $($files[$i]): got $len, want $($ModelSizesLong[$i])" }
     }
     Step 'Pre-filling the RPC tensor cache'
     foreach ($f in $files) {
         $seed = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'seed-rpc-cache.ps1') -Gguf $f | Select-Object -Last 1
-        if ($seed -notmatch '^SEEDED ') { throw "cache pre-fill failed for ${f}: $seed" }
+        if ($LASTEXITCODE -ne 0 -or $seed -notmatch '^SEEDED ') { throw "cache pre-fill failed for ${f}: $seed" }
         Step $seed
     }
     if (-not $KeepGguf) { $files | Remove-Item -Force; Step 'Removed GGUF files (cache holds the tensors)' }
@@ -114,7 +116,7 @@ if ($SeedUrls.Count -gt 0) {
     $n = 0; $b = 0
     foreach ($u in $SeedUrls) {
         $seed = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'seed-rpc-cache.ps1') -Gguf $u -BlockFrom $BlockFrom -BlockTo $BlockTo -Threads 6 | Select-Object -Last 1
-        if ($seed -notmatch '^SEEDED tensors=(\d+) bytes=(\d+)') { throw "cache pre-fill failed for ${u}: $seed" }
+        if ($LASTEXITCODE -ne 0 -or $seed -notmatch '^SEEDED tensors=(\d+) bytes=(\d+)') { throw "cache pre-fill failed for ${u}: $seed" }
         $n += [int]$Matches[1]; $b += [long]$Matches[2]
     }
     if ($n -eq 0) { throw "cache pre-fill wrote 0 tensors for blocks $BlockFrom..$BlockTo; check the URLs and block range" }

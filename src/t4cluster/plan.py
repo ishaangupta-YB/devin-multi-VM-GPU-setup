@@ -19,6 +19,11 @@ class Assignment:
         return self.last_block - self.first_block + 1
 
 
+def _ps_quote(value: str) -> str:
+    """Single-quote a string safely for PowerShell."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 def assign_layers(shares: tuple[int, ...], n_blocks: int) -> list[int]:
     """Device index for each of the n_blocks + 1 offloaded layers (the last is the output layer).
 
@@ -59,12 +64,12 @@ def worker_setup_commands(config: ClusterConfig, margin: int = 1) -> list[str]:
     """
     if not config.model_urls:
         raise ValueError("`urls` in [model] is empty; it is needed to seed worker caches")
-    urls = ",".join(f"'{u}'" for u in config.model_urls)
+    urls = ",".join(_ps_quote(u) for u in config.model_urls)
     commands = []
     for a in plan(config)[:-1]:
         lo = max(0, a.first_block - margin)
         hi = min(config.n_blocks - 1, a.last_block + margin)
         commands.append(
-            f".\\tools\\worker-setup.ps1 -Name {a.device} -SeedUrls {urls} -BlockFrom {lo} -BlockTo {hi}"
+            f".\\tools\\worker-setup.ps1 -Name {_ps_quote(a.device)} -SeedUrls {urls} -BlockFrom {lo} -BlockTo {hi}"
         )
     return commands

@@ -84,6 +84,26 @@ public static class RpcCacheSeeder {
 
     public static bool IsUrl(string s) { return s.StartsWith("https://") || s.StartsWith("http://"); }
 
+    sealed class ResponseStream : Stream {
+        readonly HttpWebResponse _resp;
+        readonly Stream _inner;
+        public ResponseStream(HttpWebResponse resp) { _resp = resp; _inner = resp.GetResponseStream(); }
+        public override bool CanRead { get { return _inner.CanRead; } }
+        public override bool CanSeek { get { return false; } }
+        public override bool CanWrite { get { return false; } }
+        public override long Length { get { throw new NotSupportedException(); } }
+        public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) { return _inner.Read(buffer, offset, count); }
+        public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+        public override void SetLength(long value) { throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+        protected override void Dispose(bool disposing) {
+            if (disposing) { _inner.Dispose(); _resp.Close(); }
+            base.Dispose(disposing);
+        }
+    }
+
     static Stream OpenRange(string src, long from, long count, out long total) {
         if (!IsUrl(src)) {
             var f = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
@@ -98,8 +118,9 @@ public static class RpcCacheSeeder {
                 var resp = (HttpWebResponse)req.GetResponse();
                 if (resp.StatusCode != HttpStatusCode.PartialContent) { resp.Close(); throw new IOException("server ignored the range request: " + (int)resp.StatusCode); }
                 string cr = resp.Headers["Content-Range"];
+                if (string.IsNullOrEmpty(cr) || cr.IndexOf('/') < 0) { resp.Close(); throw new IOException("missing Content-Range header"); }
                 total = long.Parse(cr.Substring(cr.IndexOf('/') + 1));
-                return resp.GetResponseStream();
+                return new ResponseStream(resp);
             } catch (Exception e) { last = e; Thread.Sleep(2000 * (attempt + 1)); }
         }
         throw new IOException("range request failed: " + src, last);

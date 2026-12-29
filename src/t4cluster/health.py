@@ -28,7 +28,7 @@ class GpuStatus:
     name: str
     used_mib: int
     total_mib: int
-    utilization_pct: int
+    utilization_pct: int | None
 
 
 def check_worker(worker: Worker, timeout_s: float = 5.0) -> WorkerHealth:
@@ -60,6 +60,13 @@ def server_state(base_url: str, timeout_s: float = 5.0) -> str:
         return "down"
 
 
+def _parse_int_or_none(raw: str) -> int | None:
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 def local_gpus() -> list[GpuStatus]:
     """GPUs on this machine from nvidia-smi; empty if nvidia-smi is missing or fails."""
     if not shutil.which("nvidia-smi"):
@@ -74,6 +81,12 @@ def local_gpus() -> list[GpuStatus]:
         return []
     gpus = []
     for line in out.strip().splitlines():
-        name, used, total, util = (part.strip() for part in line.split(","))
-        gpus.append(GpuStatus(name, int(used), int(total), int(util)))
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) != 4:
+            continue
+        name, used_s, total_s, util_s = parts
+        used, total = _parse_int_or_none(used_s), _parse_int_or_none(total_s)
+        if used is None or total is None:
+            continue
+        gpus.append(GpuStatus(name, used, total, _parse_int_or_none(util_s)))
     return gpus

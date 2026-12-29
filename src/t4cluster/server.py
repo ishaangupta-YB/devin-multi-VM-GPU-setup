@@ -92,7 +92,10 @@ def _kill(pid: int, exe_name: str) -> bool:
     if IS_WINDOWS:
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
     else:
-        os.kill(pid, signal.SIGTERM)
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return False
     return True
 
 
@@ -136,19 +139,27 @@ def start(config: ClusterConfig, on_progress=lambda message: None) -> RunState:
         detail = ", ".join(f"{h.worker.name} ({h.worker.endpoint}: {h.error})" for h in unreachable)
         raise ClusterError(f"workers not reachable: {detail}")
 
+    # Clean up any leftover keep-alives from a previous server that crashed without `down`.
+    if read_state(config) is not None:
+        stop(config)
+
     config.run_dir.mkdir(parents=True, exist_ok=True)
     log_path = config.run_dir / f"llama-server-{time.strftime('%Y%m%d-%H%M%S')}.log"
-    keepalives = [_spawn(_keepalive_command(w.host), subprocess.DEVNULL, subprocess.DEVNULL)
-                  for w in config.workers]
-    with log_path.open("wb") as log:
-        server = _spawn(build_server_command(config), log, subprocess.STDOUT)
-    state = RunState(server.pid, config.llama_server.name, [p.pid for p in keepalives],
-                     str(log_path), time.time())
-    (config.run_dir / STATE_FILE).write_text(json.dumps(asdict(state), indent=2), encoding="utf-8")
-
-    deadline = time.monotonic() + config.load_timeout_s
-    started = time.monotonic()
+    keepalives: list[subprocess.Popen] = []
+    server: subprocess.Popen | None = None
+    state_written = False
     try:
+        for w in config.workers:
+            keepalives.append(_spawn(_keepalive_command(w.host), subprocess.DEVNULL, subprocess.DEVNULL))
+        with log_path.open("wb") as log:
+            server = _spawn(build_server_command(config), log, subprocess.STDOUT)
+        state = RunState(server.pid, config.llama_server.name, [p.pid for p in keepalives],
+                         str(log_path), time.time())
+        (config.run_dir / STATE_FILE).write_text(json.dumps(asdict(state), indent=2), encoding="utf-8")
+        state_written = True
+
+        deadline = time.monotonic() + config.load_timeout_s
+        started = time.monotonic()
         while True:
             if server.poll() is not None:
                 raise ClusterError(
@@ -166,7 +177,13 @@ def start(config: ClusterConfig, on_progress=lambda message: None) -> RunState:
             on_progress(f"loading model... {int(time.monotonic() - started)} s")
             time.sleep(10)
     except BaseException:
-        stop(config)
+        if state_written:
+            stop(config)
+        else:
+            if server is not None:
+                _kill(server.pid, config.llama_server.name)
+            for p in keepalives:
+                _kill(p.pid, "ping")
         raise
 
 

@@ -13,6 +13,7 @@ param(
 $ts = 'C:\Program Files\Tailscale\tailscale.exe'
 if (-not $Root) { $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path) }
 $exe = Join-Path $Root 'bin\ggml-rpc-server.exe'
+if (-not (Test-Path $exe)) { throw "ggml-rpc-server.exe not found at $exe; run tools\worker-setup.ps1 first" }
 $logs = Join-Path $Root 'logs'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $restarts = 0
