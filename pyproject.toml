@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "t4cluster"
+version = "0.1.0"
+description = "Run one large GGUF model across several 16 GB T4 VMs with llama.cpp RPC."
+requires-python = ">=3.11"
+dependencies = ["openai>=1.40"]
+
+[project.scripts]
+t4cluster = "t4cluster.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

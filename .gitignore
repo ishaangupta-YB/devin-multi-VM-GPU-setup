@@ -1,0 +1,23 @@
+# Local cluster config (contains live Tailscale IPs; copy from cluster.example.toml)
+cluster.toml
+
+# Binaries, downloaded models, logs, and runtime state
+bin/
+models/
+logs/
+run/
+downloads/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+.venv/
+venv/
+
+# Secrets / local env
+.env
+.env.*

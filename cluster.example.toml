@@ -1,0 +1,62 @@
+# Example cluster definition for `t4cluster`.
+# Copy this file to `cluster.toml` and replace the worker IPs with your nodes' Tailscale IPv4 addresses.
+# Paths are relative to the directory containing the config file.
+
+[paths]
+llama_server = "bin/llama-server.exe"
+run_dir = "run"          # pid/state file and server logs
+
+[model]
+# First shard of the GGUF; llama.cpp discovers remaining shards next to it.
+path = "models/mistral-large-q6k/Mistral-Large-Instruct-2411-Q6_K-00001-of-00003.gguf"
+n_blocks = 88            # transformer blocks (blk.0 .. blk.87)
+context = 4096
+# Hugging Face URLs of every shard, used by `t4cluster plan --commands` to seed worker caches.
+urls = [
+  "https://huggingface.co/bartowski/Mistral-Large-Instruct-2411-GGUF/resolve/main/Mistral-Large-Instruct-2411-Q6_K/Mistral-Large-Instruct-2411-Q6_K-00001-of-00003.gguf",
+  "https://huggingface.co/bartowski/Mistral-Large-Instruct-2411-GGUF/resolve/main/Mistral-Large-Instruct-2411-Q6_K/Mistral-Large-Instruct-2411-Q6_K-00002-of-00003.gguf",
+  "https://huggingface.co/bartowski/Mistral-Large-Instruct-2411-GGUF/resolve/main/Mistral-Large-Instruct-2411-Q6_K/Mistral-Large-Instruct-2411-Q6_K-00003-of-00003.gguf",
+]
+
+[server]
+host = "127.0.0.1"       # the API has no auth: keep it on loopback
+port = 8080
+load_timeout_s = 2400    # 8 T4s over Tailscale relays took ~16 minutes with pre-filled caches
+local_share = 12         # share of the layer split kept on the head VM's GPU (includes output layer)
+
+# Workers in the order llama.cpp receives them.
+# Replace these placeholder Tailscale CGNAT IPs (100.64.0.x) with your workers' real Tailscale IPv4 addresses.
+[[worker]]
+name = "t4-w1"
+host = "100.64.0.11"
+share = 11
+
+[[worker]]
+name = "t4-w2"
+host = "100.64.0.12"
+share = 11
+
+[[worker]]
+name = "t4-w3"
+host = "100.64.0.13"
+share = 11
+
+[[worker]]
+name = "t4-w4"
+host = "100.64.0.14"
+share = 11
+
+[[worker]]
+name = "t4-w5"
+host = "100.64.0.15"
+share = 11
+
+[[worker]]
+name = "t4-w6"
+host = "100.64.0.16"
+share = 11
+
+[[worker]]
+name = "t4-w7"
+host = "100.64.0.17"
+share = 11
